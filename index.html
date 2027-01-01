@@ -1,16 +1,5 @@
 <!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sao kê tiền ăn</title></head><body>
-<script>
-var API="https://script.google.com/macros/s/AKfycbwE9hpzNCu63CNqsNlVjqYSLbAbyIrkhfXK3qCTPKjRyAazFOjCSPmu06EcGGPOjWq-_g/exec";
-var google={script:{get run(){
-  var ok,fail;
-  function call(query){fetch(API+query+"&t="+Date.now(),{credentials:"omit"})
-    .then(function(r){return r.json()}).then(function(d){ok(d)}).catch(function(e){fail(e)})}
-  var o={withSuccessHandler:function(f){ok=f;return o},withFailureHandler:function(f){fail=f;return o},
-    getData:function(tab){call("?api=data&tab="+encodeURIComponent(tab||""))},
-    getVersion:function(){call("?api=ver")}};
-  return o}}};
-</script>
 <style>
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;color:#4a3210;font:15px/1.45 system-ui,sans-serif;background:#fff6df linear-gradient(160deg,#fff9e8,#ffe9b8 55%,#ffd99a) fixed}
@@ -127,25 +116,18 @@ function render(data){
     m.eaters.forEach(function(e){sum+=e.amount;line(d,e.name+(e.paid?" (đã trả)":""),k(e.amount))});
     if(m.bill>sum)line(d,"Phần người trả bill",k(m.bill-sum))});
 }
-function load(){
-  var mine=++req,key="saoke|"+tab;
-  try{var old=JSON.parse(localStorage.getItem(key));if(old){render(old);$("at").textContent="Đang kiểm tra dữ liệu mới…"}}catch(e){}
-  google.script.run.withSuccessHandler(function(data){
-    if(mine!==req)return;
-    ver=data.ver;render(data);$("at").textContent="";
-    try{localStorage.setItem(key,JSON.stringify(data))}catch(e){}
-  }).withFailureHandler(function(e){
-    if(mine!==req)return;
-    ver="";$("at").textContent="Lỗi tải dữ liệu: "+e.message;}).getData(tab);
-}
-// Chỉ hỏi "có gì mới không", không tải lại dữ liệu nếu Sheets chưa đổi
-function watch(){
-  if(document.hidden){setTimeout(watch,10000);return}
-  google.script.run.withSuccessHandler(function(v){if(v!==ver){ver=v;load()}setTimeout(watch,10000)})
-    .withFailureHandler(function(){setTimeout(watch,30000)}).getVersion();
-}
-$("month").onchange=function(){tab=this.value;opened={};$("at").textContent="Đang tải…";load()};
-load();
-setTimeout(watch,10000);
+var FIREBASE_URL="DAN_LINK_FIREBASE_VAO_DAY";
+var all=null;
+function show(){if(all)render(all[tab]||all["Sao kê"])}
+function apply(json){all=JSON.parse(json);show()}
+try{var old=localStorage.getItem("saoke-fb");if(old)apply(old)}catch(e){}
+$("month").onchange=function(){tab=this.value;opened={};show()};
+var es=new EventSource(FIREBASE_URL+"/saoke.json");
+es.addEventListener("put",function(e){
+  var m=JSON.parse(e.data);if(m.path!=="/"||!m.data)return;
+  apply(m.data.json);$("at").textContent="";
+  try{localStorage.setItem("saoke-fb",m.data.json)}catch(err){}
+});
+es.onerror=function(){$("at").textContent="Mất kết nối, đang thử lại…"};
 </script>
 </body></html>

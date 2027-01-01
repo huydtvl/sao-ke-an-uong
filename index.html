@@ -116,7 +116,7 @@ function render(data){
     m.eaters.forEach(function(e){sum+=e.amount;line(d,e.name+(e.paid?" (đã trả)":""),k(e.amount))});
     if(m.bill>sum)line(d,"Phần người trả bill",k(m.bill-sum))});
 }
-var FIREBASE_URL="DAN_LINK_FIREBASE_VAO_DAY";
+var FIREBASE_URL="https://sao-ke-an-uong-default-rtdb.asia-southeast1.firebasedatabase.app";
 var all=null;
 function show(){if(all)render(all[tab]||all["Sao kê"])}
 function apply(json){all=JSON.parse(json);show()}

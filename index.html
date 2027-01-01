@@ -53,6 +53,11 @@ h2{color:#2f6b45}
 body{background:#fff8ea radial-gradient(circle at 10% 15%,#ffe3a3 0,transparent 38%),radial-gradient(circle at 92% 45%,#ffd0b5 0,transparent 36%),radial-gradient(circle at 25% 92%,#d9edc6 0,transparent 40%);background-color:#fff8ea;background-attachment:fixed}
 .bg{position:fixed;top:0;left:0;right:0;bottom:0;overflow:hidden;pointer-events:none;user-select:none}
 .bg span{position:absolute;line-height:1;opacity:.16}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px;max-width:620px}
+.prog{height:12px;background:#fff8de;border-radius:9px;margin:12px 0 4px;max-width:620px}
+.prog i{display:block;height:100%;border-radius:9px;background:#2f8a52}
+.stats>div{background:#fff8de;border-radius:14px;padding:10px 14px}.hero .stats strong{display:block;font-size:clamp(18px,5.4vw,28px)}
+.stats>div{padding:10px}
 </style>
 <main><div class="hero" id="hero">Đang tải…</div>
 <div class="deco" aria-hidden="true"><span>🍜</span><span>🥖</span><span>🍚</span><span>🍲</span><span>🍗</span><span>🧋</span></div>
@@ -98,7 +103,12 @@ function render(data){
   var sel=$("month");sel.textContent="";
   data.tabs.forEach(function(t,i){el("option",i?"Tháng "+t.slice(1):"Tháng hiện tại",sel).value=t});
   sel.value=data.tab;
-  var h=$("hero");h.textContent="";el("span","🍜",h,"food");el("span","♨️",h,"steam");el("div",data.title,h);el("b",k(data.due),h);el("div","còn phải thu · tổng chi "+k(data.spent),h);
+  var h=$("hero");h.textContent="";el("span","🍜",h,"food");el("span","♨️",h,"steam");el("div",data.title,h);var got=0,all3=0;data.people.forEach(function(x){got+=Math.min(x.paid,x.total);all3+=x.total});
+  var g=el("div",null,h,"stats");
+  [["Cần thu",data.due],["Đã thu",got],["Tổng chi",data.spent]].forEach(function(x){
+    var c=el("div",null,g);el("small",x[0],c);el("strong",k(x[1]),c)});
+  var pct=all3?Math.floor(got/all3*100):0;
+  el("i",null,el("div",null,h,"prog")).style.width=pct+"%";el("small","Tiến độ thu: "+pct+"%",h);
   $("people").textContent="";$("rank").textContent="";showQr(data.qr);$("meals").textContent="";
   data.people.forEach(function(p){
     var d=fold($("people"),"p"+p.name,p.name,"ăn "+k(p.total)+" · đã trả "+k(p.paid),!p.total?"—":p.left>0?k(p.left):"✓ Đã xong");
@@ -122,6 +132,7 @@ function show(){if(all)render(all[tab]||all["Sao kê"])}
 function apply(json){all=JSON.parse(json);show()}
 try{var old=localStorage.getItem("saoke-fb");if(old)apply(old)}catch(e){}
 $("month").onchange=function(){tab=this.value;opened={};show()};
+if(FIREBASE_URL.indexOf("https://")===0){
 var es=new EventSource(FIREBASE_URL+"/saoke.json");
 es.addEventListener("put",function(e){
   var m=JSON.parse(e.data);if(m.path!=="/"||!m.data)return;
@@ -129,5 +140,17 @@ es.addEventListener("put",function(e){
   try{localStorage.setItem("saoke-fb",m.data.json)}catch(err){}
 });
 es.onerror=function(){$("at").textContent="Mất kết nối, đang thử lại…"};
+}else{
+  var API="https://script.google.com/macros/s/AKfycbwE9hpzNCu63CNqsNlVjqYSLbAbyIrkhfXK3qCTPKjRyAazFOjCSPmu06EcGGPOjWq-_g/exec",ver="",req=0;
+  var get=function(q){return fetch(API+q+"&t="+Date.now(),{credentials:"omit"}).then(function(r){return r.json()})};
+  var pull=function(){var mine=++req;
+    get("?api=data&tab="+encodeURIComponent(tab)).then(function(d){
+      if(mine!==req)return;ver=d.ver;render(d);$("at").textContent="";
+      if(!tab){all={"Sao kê":d};try{localStorage.setItem("saoke-fb",JSON.stringify(all))}catch(e){}}
+    }).catch(function(){ver="";$("at").textContent="Mất kết nối, đang thử lại…"})};
+  var watch=function(){get("?api=ver").then(function(v){if(v!==ver)pull()}).catch(function(){}).then(function(){setTimeout(watch,10000)})};
+  $("month").onchange=function(){tab=this.value;opened={};pull()};
+  pull();setTimeout(watch,10000);
+}
 </script>
 </body></html>

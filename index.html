@@ -14,7 +14,6 @@ var google={script:{get run(){
 <style>
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;color:#4a3210;font:15px/1.45 system-ui,sans-serif;background:#fff6df linear-gradient(160deg,#fff9e8,#ffe9b8 55%,#ffd99a) fixed}
-body:before{content:"🍜  🍚  🥢  🍲  🧋  🍜  🍚  🥢  🍲  🧋";position:fixed;inset:0;font-size:64px;line-height:2.6;word-spacing:30px;opacity:.09;pointer-events:none;overflow:hidden}
 main{position:relative;max-width:1040px;margin:auto;padding:14px}
 .hero{background:linear-gradient(135deg,#ffb938,#ff9a3c);border-radius:24px;padding:22px;box-shadow:0 8px 24px #d9820033}
 .hero b{display:block;font-size:40px}
@@ -59,16 +58,30 @@ h2{color:#2f6b45}
 .tabs button.on{background:#e4572e;color:#fff}
 .qr img{display:block;width:100%;max-width:300px;margin:14px auto;border-radius:14px;border:1px solid #f1e3cc}
 .qr a{color:#c23b1c;font-size:13px}
+.card.done{background:#e3f6e8;border-color:#9fd6b0}
+#people .card.done summary strong:last-child{color:#1f7a45}
+.notice{background:#e3f6e8;border:1px solid #9fd6b0;color:#1f6b3d;border-radius:14px;padding:12px 14px;margin-bottom:10px;font-weight:600}
+body{background:#fff8ea radial-gradient(circle at 10% 15%,#ffe3a3 0,transparent 38%),radial-gradient(circle at 92% 45%,#ffd0b5 0,transparent 36%),radial-gradient(circle at 25% 92%,#d9edc6 0,transparent 40%);background-color:#fff8ea;background-attachment:fixed}
+.bg{position:fixed;top:0;left:0;right:0;bottom:0;overflow:hidden;pointer-events:none;user-select:none}
+.bg span{position:absolute;line-height:1;opacity:.16}
 </style>
 <main><div class="hero" id="hero">Đang tải…</div>
 <div class="deco" aria-hidden="true"><span>🍜</span><span>🥖</span><span>🍚</span><span>🍲</span><span>🍗</span><span>🧋</span></div>
 <p><label>📅 Xem tháng: <select id="month" style="font:inherit;padding:8px 12px;border-radius:10px"></select></label></p>
-<div class="cols"><section><h2>👥 Công nợ</h2><div id="people"></div></section>
-<section><h2>🏆 Ai cần trả nhiều nhất</h2><div class="card" id="rank"></div></section></div>
+<div class="cols"><section><h2>👥 Công nợ</h2><div id="note"></div><div id="people"></div></section>
+<section id="rankBox"><h2>🏆 Ai ăn nhiều nhất</h2><div class="card" id="rank"></div></section></div>
 <div id="pay"></div>
 <h2>🍲 Các bữa ăn (bấm để xem chi tiết)</h2><div id="meals"></div>
 <small id="at"></small></main>
 <script>
+(function(){
+  var layer=document.createElement("div");layer.className="bg";layer.setAttribute("aria-hidden","true");
+  // [hình, trái %, trên %, cỡ (vmin), góc nghiêng]
+  [["🍜",-4,6,26,-14],["🧋",84,2,22,12],["🥖",72,30,20,-24],["🍲",-6,40,24,10],["🍚",40,52,22,-8],["🍗",86,62,22,18],["🥢",8,76,22,-18],["🍜",62,82,26,12]]
+  .forEach(function(x){var e=document.createElement("span");e.textContent=x[0];
+    e.style.cssText="left:"+x[1]+"%;top:"+x[2]+"%;font-size:"+x[3]+"vmin;transform:rotate("+x[4]+"deg)";layer.appendChild(e)});
+  document.body.insertBefore(layer,document.body.firstChild);
+})();
 var qrAt=0,opened={},tab="",ver="",req=0;
 function $(id){return document.getElementById(id)}
 function k(n){return Number(n||0).toLocaleString("vi-VN")+"k"}
@@ -99,22 +112,28 @@ function render(data){
   var h=$("hero");h.textContent="";el("span","🍜",h,"food");el("span","♨️",h,"steam");el("div",data.title,h);el("b",k(data.due),h);el("div","còn phải thu · tổng chi "+k(data.spent),h);
   $("people").textContent="";$("rank").textContent="";showQr(data.qr);$("meals").textContent="";
   data.people.forEach(function(p){
-    var d=fold($("people"),"p"+p.name,p.name,"ăn "+k(p.total)+" · đã trả "+k(p.paid),p.left>0?k(p.left):"✓ Xong");
+    var d=fold($("people"),"p"+p.name,p.name,"ăn "+k(p.total)+" · đã trả "+k(p.paid),!p.total?"—":p.left>0?k(p.left):"✓ Đã xong");
+    if(p.total&&p.left<=0)d.className="card done";
     data.meals.forEach(function(m){m.eaters.forEach(function(e){if(e.name===p.name)line(d,m.day+" "+m.date+" · "+m.place,k(e.amount))})})});
   var owe=data.people.filter(function(p){return p.left>0}).sort(function(a,b){return b.left-a.left});
-  if(!owe.length)el("div","🎉 Cả nhóm đã trả đủ!",$("rank"));
-  owe.forEach(function(p,i){line($("rank"),(["🥇","🥈","🥉"][i]||(i+1)+".")+" "+p.name,k(p.left));
-    el("i",null,el("div",null,$("rank"),"track")).style.width=(p.left/owe[0].left*100)+"%"});
+  $("note").textContent="";
+  if(!owe.length)el("div",data.meals.length?"🎉 Cả nhóm đã trả đủ!":"🍽️ Chưa có bữa ăn nào trong tháng này",$("note"),"notice");
+  var top=data.people.filter(function(p){return p.total>0}).sort(function(a,b){return b.total-a.total});
+  $("rankBox").style.display=top.length?"":"none";
+  top.forEach(function(p,i){line($("rank"),(["🥇","🥈","🥉"][i]||(i+1)+".")+" "+p.name,k(p.total));
+    el("i",null,el("div",null,$("rank"),"track")).style.width=(p.total/top[0].total*100)+"%"});
   data.meals.forEach(function(m,n){
     var d=fold($("meals"),"m"+m.date+m.place+n,icon(m.place)+" "+(m.place||"Ăn uống"),m.day+", "+m.date,k(m.bill)),sum=0;
     m.eaters.forEach(function(e){sum+=e.amount;line(d,e.name+(e.paid?" (đã trả)":""),k(e.amount))});
     if(m.bill>sum)line(d,"Phần người trả bill",k(m.bill-sum))});
 }
 function load(){
-  var mine=++req;
+  var mine=++req,key="saoke|"+tab;
+  try{var old=JSON.parse(localStorage.getItem(key));if(old){render(old);$("at").textContent="Đang kiểm tra dữ liệu mới…"}}catch(e){}
   google.script.run.withSuccessHandler(function(data){
     if(mine!==req)return;
     ver=data.ver;render(data);$("at").textContent="";
+    try{localStorage.setItem(key,JSON.stringify(data))}catch(e){}
   }).withFailureHandler(function(e){
     if(mine!==req)return;
     ver="";$("at").textContent="Lỗi tải dữ liệu: "+e.message;}).getData(tab);

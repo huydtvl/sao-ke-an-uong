@@ -10,88 +10,107 @@ input,select{width:100%}button{cursor:pointer}
 .main{background:#ffd23f;border-color:#b98a1c;font-weight:700;width:100%;margin-top:10px}
 #msg{position:sticky;bottom:0;background:#3d2408;color:#fff;padding:10px 14px;border-radius:12px}#msg:empty{display:none}
 .person{border-top:1px dashed #ecd9b5;padding:8px 0}
+summary{cursor:pointer;margin-top:6px}.on{background:#d9f0df}
+#msg{bottom:8px}
 </style></head><body><main>
 <div class="card" id="login"><h2>🔒 Mã PIN</h2><input id="pin" type="password" inputmode="numeric"><label><input type="checkbox" id="keep" checked style="width:auto"> Ghi nhớ trên máy này</label><button class="main" id="go">Vào</button></div>
 <div id="app" hidden>
-<div class="card"><h2>🍜 Thêm bữa ăn</h2>
+<div class="card"><h2 id="formTitle">🍜 Thêm bữa ăn</h2>
 <div class="row"><input type="date" id="date"><input id="place" placeholder="Món / quán"></div>
 <div class="row"><input id="bill" type="number" inputmode="numeric" placeholder="Tổng bill (nghìn đồng)"></div>
 <div id="eaters"></div><div id="guests"></div>
 <div class="row"><button id="addG">+ Khách</button><button id="split">Chia đều bill</button></div>
 <small>Đơn vị nghìn đồng (45 = 45.000đ). Để trống người không ăn. Muốn chia đều cho vài người: gõ số bất kỳ vào ô của họ rồi bấm "Chia đều".</small>
 <div class="row"><label><input type="checkbox" id="me" checked style="width:auto"> Tôi cũng ăn</label></div>
-<button class="main" id="save">Lưu bữa ăn</button></div>
+<button class="main" id="save">Lưu bữa ăn</button><button id="cancel" class="main" hidden>Hủy sửa</button></div>
 <div class="card"><h2>💰 Thanh toán</h2><select id="tab"></select><div id="pays"></div></div>
 <div class="card"><h2>🧾 Các bữa đã nhập</h2><div id="list"></div></div>
 <button id="out">Đăng xuất / quên PIN</button></div><div id="msg" role="status"></div>
 </main><script>
-var API="https://script.google.com/macros/s/AKfycbwE9hpzNCu63CNqsNlVjqYSLbAbyIrkhfXK3qCTPKjRyAazFOjCSPmu06EcGGPOjWq-_g/exec",pin="",data=null,busy=false;
+var API="https://script.google.com/macros/s/AKfycbwE9hpzNCu63CNqsNlVjqYSLbAbyIrkhfXK3qCTPKjRyAazFOjCSPmu06EcGGPOjWq-_g/exec",pin="",data=null,busy=false,edit=null,timer;
 function $(id){return document.getElementById(id)}
 function el(tag,text,parent,cls){var e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;if(parent)parent.appendChild(e);return e}
+function toast(t,stay){clearTimeout(timer);$("msg").textContent=t;if(t&&!stay)timer=setTimeout(function(){$("msg").textContent=""},5000)}
 function store(v){try{v?localStorage.setItem("pin",v):localStorage.removeItem("pin")}catch(e){}}
 function post(body){body.pin=pin;return fetch(API,{method:"POST",body:JSON.stringify(body),credentials:"omit"}).then(function(r){return r.json()})}
 function call(body,done){
-  if(busy)return;busy=true;$("msg").textContent=body.action==="get"?"Đang tải…":"Đang lưu…";
+  if(busy)return;busy=true;toast(body.action==="get"?"Đang tải…":"Đang lưu…",true);
   post(body).then(function(d){
     busy=false;
-    if(d.error){$("msg").textContent="⚠️ "+d.error;if(d.error.indexOf("PIN")>=0)store("");return}
-    data=d;render();$("msg").textContent=body.action==="get"?"":"✅ Đã lưu";
+    if(d.error){toast("⚠️ "+d.error);if(d.error.indexOf("PIN")>=0)store("");return}
+    data=d;if(done)done();render();toast(body.action==="get"?"":"✅ Đã lưu");
     if($("keep").checked)store(pin);
-    if(done)done();
-    if(body.action!=="get")post({action:"sync"}).then(function(r){if(r.error)$("msg").textContent="Đã lưu, nhưng web chưa cập nhật: "+r.error})
-  }).catch(function(){busy=false;$("msg").textContent="⚠️ Mất kết nối. Bấm tải lại và kiểm tra trước khi lưu lần nữa."})}
-// gõ 45000 cũng hiểu là 45 (nghìn đồng)
+    if(body.action!=="get")post({action:"sync"}).then(function(r){if(r.error)toast("Đã lưu, nhưng web chưa cập nhật: "+r.error)})
+  }).catch(function(){busy=false;toast("⚠️ Mất kết nối. Tải lại và kiểm tra trước khi lưu lần nữa.")})}
+function ask(text,body,done){if(confirm(text))call(body,done)}
 function val(i){var v=Number(i.value);return v>=5000?v/1000:v}
 function num(parent,ph){var i=el("input",null,parent);i.type="number";i.inputMode="decimal";i.placeholder=ph;i.onchange=function(){if(i.value)i.value=val(i)};return i}
-num($("bill").parentNode,"").remove();$("bill").onchange=function(){if(this.value)this.value=val(this)};
+$("bill").onchange=function(){if(this.value)this.value=val(this)};
+function check(parent,on){var l=el("label",null,parent,"fix"),c=el("input",null,l);c.type="checkbox";c.style.width="auto";c.checked=!!on;l.appendChild(document.createTextNode(" đã trả"));return c}
 function eaters(){
   var box=$("eaters");if(box.childElementCount)return;
-  data.regulars.forEach(function(n){var r=el("div",null,box,"row");el("strong",n,r);num(r,"số tiền").dataset.name=n})}
+  data.regulars.forEach(function(n){var r=el("div",null,box,"row");el("strong",n,r,"fix");var i=num(r,"số tiền");i.dataset.name=n;check(r)})}
+function addGuest(g){
+  var r=el("div",null,$("guests"),"row"),n=el("input",null,r);n.placeholder="Tên khách";var a=num(r,"số tiền"),c=check(r,g&&g.paid);
+  if(g){n.value=g.name;a.value=g.amount}}
+function guestRows(){return [].map.call($("guests").children,function(r){var f=r.querySelectorAll("input");return {name:f[0].value.trim(),input:f[1],paid:f[2].checked}})}
+function reset(){
+  edit=null;$("place").value=$("bill").value="";$("guests").textContent="";$("eaters").textContent="";
+  $("formTitle").textContent="🍜 Thêm bữa ăn";$("save").textContent="Lưu bữa ăn";$("cancel").hidden=true;if(data)eaters()}
+function startEdit(m){
+  reset();edit={row:m.row,tab:data.tab};$("date").value=m.date;$("place").value=m.place;$("bill").value=m.bill;
+  m.eaters.forEach(function(e){
+    if(e.guest){addGuest(e);return}
+    var i=document.querySelector('#eaters input[data-name="'+e.name+'"]');if(i){i.value=e.amount;i.parentNode.querySelector("input[type=checkbox]").checked=e.paid}});
+  $("formTitle").textContent="✏️ Sửa bữa ăn";$("save").textContent="Cập nhật bữa ăn";$("cancel").hidden=false;$("formTitle").scrollIntoView()}
+function day(m){return m.date.slice(8)+"/"+m.date.slice(5,7)+" · "+m.place}
 function render(){
   $("login").hidden=true;$("app").hidden=false;eaters();
   var s=$("tab");s.textContent="";data.tabs.forEach(function(t){el("option",t,s).value=t});s.value=data.tab;
-  var p=$("pays");p.textContent="";
+  var p=$("pays"),open={};[].forEach.call(p.querySelectorAll("details[open]"),function(d){open[d.dataset.n]=1});p.textContent="";
   data.people.forEach(function(x){
     var reg=data.regulars.indexOf(x.name)>=0,done=x.left<=0,box=el("div",null,p,"person");
     el("strong",(done?"✅ ":"⏳ ")+x.name+(done?" · đã thanh toán":" · còn "+x.left+"k"),box);
     el("small"," (ăn "+x.total+"k, đã trả "+x.paid+"k)",box);
-    var r=el("div",null,box,"row");
+    var d=el("details",null,box);d.dataset.n=x.name;d.open=!!open[x.name];el("summary","Trả theo từng bữa",d);
+    data.meals.forEach(function(m){m.eaters.forEach(function(e){
+      if(e.name!==x.name)return;
+      var r=el("div",null,d,"row");el("span",day(m)+" · "+e.amount+"k",r);
+      el("button",e.paid?"✓ Đã trả":"Chưa trả",r,e.paid?"fix on":"fix").onclick=function(){
+        ask(x.name+": "+(e.paid?"bỏ đánh dấu":"đã trả")+" bữa "+day(m)+" ("+e.amount+"k)?",{action:"meal",tab:data.tab,row:m.row,name:x.name,paid:!e.paid})}})});
     if(reg){
-      el("span","Tổng đã trả",r,"fix");var i=num(r,"0");i.value=x.paid;
-      el("button","Lưu",r,"fix").onclick=function(){call({action:"pay",tab:data.tab,name:x.name,amount:val(i)})};
-      if(!done)el("button","Trả đủ",r,"fix").onclick=function(){call({action:"pay",tab:data.tab,name:x.name,amount:x.total})};
-    }else el("button",done?"Đánh dấu chưa trả":"Đánh dấu đã trả đủ",r).onclick=function(){call({action:"pay",tab:data.tab,name:x.name,amount:!done})};
+      var r=el("div",null,box,"row");el("span","Trả thêm",r,"fix");var i=el("input",null,r);i.type="number";i.placeholder="số tiền (âm để trừ)";
+      el("button","Ghi",r,"fix").onclick=function(){var v=val(i);if(!v){toast("Nhập số tiền trả thêm.");return}
+        ask(x.name+" trả thêm "+v+"k?\nTổng đã trả: "+x.paid+"k → "+Math.max(0,x.paid+v)+"k",{action:"pay",tab:data.tab,name:x.name,amount:Math.max(0,x.paid+v)})};
+    }
   });
   var l=$("list");l.textContent="";
-  data.meals.forEach(function(m){var r=el("div",null,l,"row");el("span",m.date.slice(8)+"/"+m.date.slice(5,7)+" · "+m.place+" · "+m.bill+"k",r);
-    el("button","Xóa",r,"fix").onclick=function(){if(confirm("Xóa bữa "+m.place+"?"))call({action:"delete",tab:data.tab,row:m.row})}});
+  data.meals.forEach(function(m){var r=el("div",null,l,"row");el("span",day(m)+" · "+m.bill+"k",r);
+    el("button","Sửa",r,"fix").onclick=function(){startEdit(m)};
+    el("button","Xóa",r,"fix").onclick=function(){ask("Xóa bữa "+day(m)+" ("+m.bill+"k)?",{action:"delete",tab:data.tab,row:m.row},reset)}});
 }
-function login(){call({action:"get"})}
-$("go").onclick=function(){pin=$("pin").value;login()};
+$("go").onclick=function(){pin=$("pin").value;call({action:"get"})};
 $("out").onclick=function(){store("");location.reload()};
-$("tab").onchange=function(){call({action:"get",tab:this.value})};
-$("addG").onclick=function(){
-  var r=el("div",null,$("guests"),"row");el("input",null,r).placeholder="Tên khách";num(r,"số tiền");
-  var l=el("label",null,r,"fix"),c=el("input",null,l);c.type="checkbox";c.style.width="auto";l.appendChild(document.createTextNode(" đã trả"))};
-function guestRows(){return [].map.call($("guests").children,function(r){var f=r.querySelectorAll("input");return {name:f[0].value.trim(),input:f[1],paid:f[2].checked}})}
+$("tab").onchange=function(){reset();call({action:"get",tab:this.value})};
+$("addG").onclick=function(){addGuest()};
+$("cancel").onclick=reset;
 $("split").onclick=function(){
-  var regs=[].slice.call(document.querySelectorAll("#eaters input")),bill=val($("bill"));
+  var regs=[].slice.call(document.querySelectorAll("#eaters input[type=number]")),bill=val($("bill"));
   var on=regs.filter(function(i){return i.value!==""});if(!on.length)on=regs;
   on=on.concat(guestRows().filter(function(g){return g.name}).map(function(g){return g.input}));
-  var n=on.length+($("me").checked?1:0);if(!bill||!on.length){$("msg").textContent="Nhập tổng bill trước.";return}
-  on.forEach(function(i){i.value=Math.round(bill/n)});
-  $("msg").textContent="Đã chia cho "+n+" người."};
+  var n=on.length+($("me").checked?1:0);if(!bill||!on.length){toast("Nhập tổng bill trước.");return}
+  on.forEach(function(i){i.value=Math.round(bill/n)});toast("Đã chia cho "+n+" người.")};
 $("save").onclick=function(){
-  var amounts={},guests=[],sum=0,bad=false,bill=val($("bill"));
-  [].forEach.call(document.querySelectorAll("#eaters input"),function(i){var v=val(i);if(v>0){amounts[i.dataset.name]=v;sum+=v}});
-  guestRows().forEach(function(g){var v=val(g.input);if(g.name&&v>0){guests.push({name:g.name,amount:v,paid:g.paid});sum+=v}else if(g.name||v)bad=true});
-  if(bad){$("msg").textContent="⚠️ Khách cần đủ cả tên và số tiền.";return}
-  if(!sum){$("msg").textContent="⚠️ Nhập tiền cho ít nhất một người.";return}
-  if(!(bill>0)){$("msg").textContent="⚠️ Nhập tổng bill.";return}
-  if(sum>bill&&!confirm("Tiền mọi người ("+sum+"k) lớn hơn tổng bill ("+bill+"k). Vẫn lưu?"))return;
-  call({action:"save",date:$("date").value,place:$("place").value,bill:bill,amounts:amounts,guests:guests},function(){
-    $("place").value=$("bill").value="";$("guests").textContent="";$("eaters").textContent="";eaters()})};
+  var amounts={},paid={},guests=[],sum=0,bad=false,bill=val($("bill")),lines=[];
+  [].forEach.call(document.querySelectorAll("#eaters input[type=number]"),function(i){var v=val(i),n=i.dataset.name;if(v>0){amounts[n]=v;sum+=v;paid[n]=i.parentNode.querySelector("input[type=checkbox]").checked;lines.push(n+": "+v+"k"+(paid[n]?" (đã trả)":""))}});
+  guestRows().forEach(function(g){var v=val(g.input);if(g.name&&v>0){guests.push({name:g.name,amount:v,paid:g.paid});sum+=v;lines.push(g.name+" (khách): "+v+"k"+(g.paid?" (đã trả)":""))}else if(g.name||v)bad=true});
+  if(bad){toast("⚠️ Khách cần đủ cả tên và số tiền.");return}
+  if(!sum){toast("⚠️ Nhập tiền cho ít nhất một người.");return}
+  if(!(bill>0)){toast("⚠️ Nhập tổng bill.");return}
+  var body={action:"save",date:$("date").value,place:$("place").value,bill:bill,amounts:amounts,paid:paid,guests:guests};
+  if(edit){body.row=edit.row;body.tab=edit.tab}
+  ask((edit?"Cập nhật":"Lưu")+" bữa ngày "+body.date+"\nTổng bill: "+bill+"k\n"+lines.join("\n")+(sum>bill?"\n⚠️ Tiền mọi người lớn hơn bill!":""),body,reset)};
 try{pin=localStorage.getItem("pin")||""}catch(e){}
-if(pin)login();
+if(pin)call({action:"get"});
 var t=new Date();$("date").value=t.getFullYear()+"-"+("0"+(t.getMonth()+1)).slice(-2)+"-"+("0"+t.getDate()).slice(-2);
 </script></body></html>

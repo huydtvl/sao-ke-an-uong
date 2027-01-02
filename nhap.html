@@ -1,0 +1,71 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Nhập liệu</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff8ea;color:#3d2408;font:15px/1.45 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:12px}
+.card{background:#fff;border:1px solid #ecd9b5;border-radius:16px;padding:14px;margin-bottom:10px}
+h2{font-size:17px;margin:0 0 8px}
+input,select,button{font:inherit;color:inherit;border:1px solid #d9c08f;border-radius:10px;padding:9px;background:#fff;max-width:100%}
+input,select{width:100%}button{cursor:pointer}
+.row{display:flex;gap:8px;align-items:center;margin-top:8px}.row>*{flex:1;min-width:0}.row>.fix{flex:none;width:auto}
+.main{background:#ffd23f;border-color:#b98a1c;font-weight:700;width:100%;margin-top:10px}
+#msg{position:sticky;bottom:0;background:#3d2408;color:#fff;padding:10px 14px;border-radius:12px}#msg:empty{display:none}
+</style></head><body><main>
+<div class="card" id="login"><h2>🔒 Mã PIN</h2><input id="pin" type="password" inputmode="numeric"><button class="main" id="go">Vào</button></div>
+<div id="app" hidden>
+<div class="card"><h2>🍜 Thêm bữa ăn</h2>
+<div class="row"><input type="date" id="date"><input id="place" placeholder="Món / quán"></div>
+<div class="row"><input id="bill" type="number" inputmode="numeric" placeholder="Tổng bill (nghìn đồng)"></div>
+<div id="eaters"></div><div id="guests"></div>
+<div class="row"><button id="addG">+ Khách</button><button id="split">Chia đều bill</button></div>
+<small>Để trống người không ăn. Muốn chia đều cho vài người: gõ số bất kỳ vào ô của họ rồi bấm "Chia đều".</small>
+<div class="row"><label><input type="checkbox" id="me" checked style="width:auto"> Tôi cũng ăn</label></div>
+<button class="main" id="save">Lưu bữa ăn</button></div>
+<div class="card"><h2>💰 Ghi tiền đã trả</h2><select id="tab"></select><div id="pays"></div></div>
+<div class="card"><h2>🧾 Các bữa đã nhập</h2><div id="list"></div></div>
+</div><div id="msg" role="status"></div>
+</main><script>
+var API="https://script.google.com/macros/s/AKfycbwE9hpzNCu63CNqsNlVjqYSLbAbyIrkhfXK3qCTPKjRyAazFOjCSPmu06EcGGPOjWq-_g/exec",pin="",data=null,busy=false;
+function $(id){return document.getElementById(id)}
+function el(tag,text,parent,cls){var e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;if(parent)parent.appendChild(e);return e}
+function call(body,done){
+  if(busy)return;busy=true;$("msg").textContent="Đang xử lý…";body.pin=pin;
+  fetch(API,{method:"POST",body:JSON.stringify(body),credentials:"omit"}).then(function(r){return r.json()}).then(function(d){
+    busy=false;if(d.error){$("msg").textContent="⚠️ "+d.error;return}
+    data=d;$("msg").textContent="";render();if(done)done()
+  }).catch(function(){busy=false;$("msg").textContent="⚠️ Mất kết nối. Kiểm tra lại danh sách trước khi lưu lần nữa."})}
+function num(parent,ph){var i=el("input",null,parent);i.type="number";i.inputMode="numeric";i.placeholder=ph;return i}
+function eaters(){
+  var box=$("eaters");if(box.childElementCount)return;
+  data.regulars.forEach(function(n){var r=el("div",null,box,"row");el("strong",n,r);num(r,"số tiền").dataset.name=n})}
+function render(){
+  $("login").hidden=true;$("app").hidden=false;eaters();
+  var s=$("tab");s.textContent="";data.tabs.forEach(function(t){el("option",t,s).value=t});s.value=data.tab;
+  var p=$("pays");p.textContent="";
+  data.people.filter(function(x){return x.left>0}).forEach(function(x){
+    var r=el("div",null,p,"row"),reg=data.regulars.indexOf(x.name)>=0;el("span",x.name+": còn "+x.left+"k",r);
+    var i=reg?num(r,"trả"):null;if(i)i.value=x.left;
+    var b=el("button",reg?"Ghi":"Đã trả đủ",r,"fix");
+    b.onclick=function(){if(confirm("Ghi "+x.name+" đã trả "+(i?i.value:x.left)+"k?"))call({action:"pay",tab:data.tab,name:x.name,amount:i?Number(i.value):0})}});
+  if(!p.childElementCount)el("p","Không ai còn nợ.",p);
+  var l=$("list");l.textContent="";
+  data.meals.forEach(function(m){var r=el("div",null,l,"row");el("span",m.date.slice(8)+"/"+m.date.slice(5,7)+" · "+m.place+" · "+m.bill+"k",r);
+    el("button","Xóa",r,"fix").onclick=function(){if(confirm("Xóa bữa "+m.place+"?"))call({action:"delete",tab:data.tab,row:m.row})}});
+}
+$("go").onclick=function(){pin=$("pin").value;call({action:"get"})};
+$("tab").onchange=function(){call({action:"get",tab:this.value})};
+$("addG").onclick=function(){var r=el("div",null,$("guests"),"row");el("input",null,r).placeholder="Tên khách";num(r,"số tiền")};
+$("split").onclick=function(){
+  var all=[].slice.call(document.querySelectorAll("#eaters input,#guests input[type=number]")),bill=Number($("bill").value);
+  var on=all.filter(function(i){return i.value!==""});if(!on.length)on=all;
+  var n=on.length+($("me").checked?1:0);if(!bill||!on.length){$("msg").textContent="Nhập tổng bill trước.";return}
+  on.forEach(function(i){i.value=Math.round(bill/n)});
+  $("msg").textContent="Đã chia cho "+n+" người."};
+$("save").onclick=function(){
+  var amounts={},guests=[];
+  [].forEach.call(document.querySelectorAll("#eaters input"),function(i){if(Number(i.value)>0)amounts[i.dataset.name]=Number(i.value)});
+  [].forEach.call($("guests").children,function(r){var f=r.querySelectorAll("input");if(f[0].value.trim()&&Number(f[1].value)>0)guests.push({name:f[0].value.trim(),amount:Number(f[1].value)})});
+  if(!Object.keys(amounts).length&&!guests.length){$("msg").textContent="Nhập tiền cho ít nhất một người.";return}
+  call({action:"save",date:$("date").value,place:$("place").value,bill:Number($("bill").value),amounts:amounts,guests:guests},function(){
+    $("place").value=$("bill").value="";$("guests").textContent="";$("eaters").textContent="";eaters();$("msg").textContent="✅ Đã lưu"})};
+var t=new Date();$("date").value=t.getFullYear()+"-"+("0"+(t.getMonth()+1)).slice(-2)+"-"+("0"+t.getDate()).slice(-2);
+</script></body></html>
